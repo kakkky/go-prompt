@@ -64,15 +64,17 @@ func (g *GhostTextAppender) Build(d Document, suggestText string) string {
 
 	fullPrefix := suggestText + g.prefix
 
-	// tbf が fullPrefix で始まらない場合はゴーストテキストを表示しない
-	if !strings.HasPrefix(tbf, fullPrefix) {
+	// tbf に fullPrefix が含まれていない場合はゴーストを表示しない
+	// （例: ユーザーが "(" を打っていない、あるいは Suggest.Text と違うものを打っている）
+	idx := strings.Index(tbf, fullPrefix)
+	if idx < 0 {
 		return ""
 	}
 
 	// input = 引数として打った部分（fullPrefix より後ろ）
 	// セグメントを先頭から順に照合し、入力が進んでいれば consumed を加算する。
 	// 消費できなくなった時点で止まり、segments[consumed:] がゴーストとして表示される。
-	input := tbf[len(fullPrefix):]
+	input := tbf[idx+len(fullPrefix):]
 	consumed := 0
 outer:
 	for _, seg := range g.segments {
