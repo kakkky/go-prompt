@@ -8,8 +8,8 @@ type PlaceholderSegment string
 // SeparatorSegment はセパレータ型セグメント。指定文字が入力されるまで消費されない。
 type SeparatorSegment string
 
-// ghostSegment は PlaceholderSegment または SeparatorSegment のみを受け付けるマーカー（内部用）。
-type ghostSegment interface{ _ghostSegment() }
+// GhostSegment は PlaceholderSegment または SeparatorSegment のみを受け付けるマーカー。
+type GhostSegment interface{ _ghostSegment() }
 
 func (PlaceholderSegment) _ghostSegment() {}
 func (SeparatorSegment) _ghostSegment()   {}
@@ -27,7 +27,7 @@ func (SeparatorSegment) _ghostSegment()   {}
 //	)
 type GhostTextAppender struct {
 	prefix   string         // Suggest.Text の直後に来るトリガー文字列（例: "("）
-	segments []ghostSegment // 各セグメント
+	segments []GhostSegment // 各セグメント
 	suffix   string         // セグメントの消費状況に関わらず常に末尾に表示される文字列
 }
 
@@ -35,7 +35,7 @@ type GhostTextAppender struct {
 //   - prefix: Suggest.Text の直後に来るトリガー文字列（例: "("）。不要なら空文字列を渡す。
 //   - suffix: 常に末尾に残り続ける文字列（例: ")"）。不要なら空文字列を渡す。
 //   - segs: PlaceholderSegment または SeparatorSegment のキャストで作成したセグメントの列。
-func NewGhostTextAppender(prefix, suffix string, segs ...ghostSegment) *GhostTextAppender {
+func NewGhostTextAppender(prefix, suffix string, segs ...GhostSegment) *GhostTextAppender {
 	return &GhostTextAppender{prefix: prefix, segments: segs, suffix: suffix}
 }
 
@@ -44,7 +44,7 @@ func NewGhostTextAppender(prefix, suffix string, segs ...ghostSegment) *GhostTex
 // tbf が空の場合（completing モード用）は常にフルヒントを返す。
 // 表示不要な場合は空文字列を返す。
 func (g *GhostTextAppender) Build(d Document, suggestText string) string {
-	joinTexts := func(segs []ghostSegment) string {
+	joinTexts := func(segs []GhostSegment) string {
 		var b strings.Builder
 		for _, s := range segs {
 			switch v := s.(type) {
