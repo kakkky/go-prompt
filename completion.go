@@ -21,11 +21,18 @@ var (
 	completionMargin = leftMargin + rightMargin
 )
 
-// Suggest is printed when completing.
+// Suggest は補完候補を表す。
 type Suggest struct {
-	Text        string
+	// Text は補完確定時にバッファに挿入される文字列。
+	Text string
+	// DisplayText はドロップダウンリストの左列に表示されるラベル。省略すると Text が使われる。
 	DisplayText string
+	// Description はドロップダウンリストの右列に表示される説明文。
 	Description string
+	// GhostTextAppender は入力行末尾にグレーで表示するゴーストテキストの管理構造体。
+	// nil を設定するとゴーストテキストは表示されない。
+	// NewGhostTextAppender() で生成して設定する。
+	GhostTextAppender *GhostTextAppender
 }
 
 // CompletionManager manages which suggestion is now selected.
