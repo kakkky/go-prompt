@@ -197,10 +197,22 @@ func (r *Render) Render(buffer *Buffer, completion *CompletionManager) {
 	r.out.SetColor(r.inputTextColor, r.inputBGColor, false)
 	r.out.WriteStr(line)
 	r.out.SetColor(DefaultColor, DefaultColor, false)
-	r.lineWrap(cursor)
+
+	// 補完候補が未選択のとき、先頭候補のゴーストテキストを入力行末尾に描画する。
+	var ghostWidth int
+	if !completion.Completing() {
+		if suggestions := completion.GetSuggestions(); len(suggestions) > 0 {
+			ghostWidth = r.writeTopSuggestionGhost(buffer, suggestions[0])
+		}
+	}
+
+	r.lineWrap(cursor + ghostWidth)
 
 	r.out.EraseDown()
 
+	// ゴースト分を戻して行末（= 入力末尾）へ
+	cursor = r.backward(cursor+ghostWidth, ghostWidth)
+	// 行末から実際の入力カーソル位置まで戻す
 	cursor = r.backward(cursor, runewidth.StringWidth(line)-buffer.DisplayCursorPosition())
 
 	r.renderCompletion(buffer, completion)
@@ -212,12 +224,18 @@ func (r *Render) Render(buffer *Buffer, completion *CompletionManager) {
 		r.out.SetColor(DefaultColor, DefaultColor, false)
 		cursor += runewidth.StringWidth(suggest.Text)
 
+		ghostWidth := r.writeSelectedSuggestionGhost(suggest)
+		cursor += ghostWidth
+
 		rest := buffer.Document().TextAfterCursor()
 		r.out.WriteStr(rest)
 		cursor += runewidth.StringWidth(rest)
 		r.lineWrap(cursor)
 
+		// rest 分を戻してゴースト末尾へ
 		cursor = r.backward(cursor, runewidth.StringWidth(rest))
+		// ゴースト分を戻して候補テキスト末尾（= 入力カーソル位置）へ
+		cursor = r.backward(cursor, ghostWidth)
 	}
 	r.previousCursor = cursor
 }
@@ -273,6 +291,34 @@ func (r *Render) lineWrap(cursor int) {
 	if runtime.GOOS != "windows" && cursor > 0 && cursor%int(r.col) == 0 {
 		r.out.WriteRaw([]byte{'\n'})
 	}
+}
+
+// writeSelectedSuggestionGhost は選択中候補のゴーストテキストを描画し、その文字幅を返す。
+// 空の Document を渡すことで常にフルヒントを返させる。
+func (r *Render) writeSelectedSuggestionGhost(suggest Suggest) int {
+	if suggest.GhostTextAppender == nil {
+		return 0
+	}
+	return r.writeGhost(suggest.GhostTextAppender.Build(Document{}, suggest.Text))
+}
+
+// writeTopSuggestionGhost は指定候補のゴーストテキストを入力行末尾に描画し、その文字幅を返す。
+func (r *Render) writeTopSuggestionGhost(buffer *Buffer, top Suggest) int {
+	if top.GhostTextAppender == nil {
+		return 0
+	}
+	return r.writeGhost(top.GhostTextAppender.Build(*buffer.Document(), top.Text))
+}
+
+// writeGhost はゴーストテキストをDarkGrayで描画し、その文字幅を返す。
+func (r *Render) writeGhost(ghost string) int {
+	if ghost == "" {
+		return 0
+	}
+	r.out.SetColor(DarkGray, DefaultColor, false)
+	r.out.WriteStr(ghost)
+	r.out.SetColor(DefaultColor, DefaultColor, false)
+	return runewidth.StringWidth(ghost)
 }
 
 func clamp(high, low, x float64) float64 {
