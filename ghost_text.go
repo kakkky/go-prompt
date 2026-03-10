@@ -8,11 +8,15 @@ type PlaceholderSegment string
 // SeparatorSegment はセパレータ型セグメント。指定文字が入力されるまで消費されない。
 type SeparatorSegment string
 
-// GhostSegment は PlaceholderSegment または SeparatorSegment のみを受け付けるマーカー。
+// FixedSegment は固定セグメント。ユーザーの入力に関わらず常にゴーストテキストとして表示され続ける。
+type FixedSegment string
+
+// GhostSegment は PlaceholderSegment、SeparatorSegment または FixedSegment のみを受け付けるマーカー。
 type GhostSegment interface{ _ghostSegment() }
 
 func (PlaceholderSegment) _ghostSegment() {}
 func (SeparatorSegment) _ghostSegment()   {}
+func (FixedSegment) _ghostSegment()       {}
 
 // GhostTextAppender は関数引数ヒントなどのセグメント型ゴーストテキストを管理する構造体。
 // セグメントを順番に連結したものが全体のヒント文字列になる。
@@ -26,73 +30,68 @@ func (SeparatorSegment) _ghostSegment()   {}
 //	    prompt.PlaceholderSegment("integer int"),  // 2つ目の引数を打ち始めると消える
 //	)
 type GhostTextAppender struct {
-	prefix   string         // Suggest.Text の直後に来るトリガー文字列（例: "("）
 	segments []GhostSegment // 各セグメント
-	suffix   string         // セグメントの消費状況に関わらず常に末尾に表示される文字列
 }
 
 // NewGhostTextAppender は GhostTextAppender を生成する。
-//   - prefix: Suggest.Text の直後に来るトリガー文字列（例: "("）。不要なら空文字列を渡す。
-//   - suffix: 常に末尾に残り続ける文字列（例: ")"）。不要なら空文字列を渡す。
 //   - segs: PlaceholderSegment または SeparatorSegment のキャストで作成したセグメントの列。
-func NewGhostTextAppender(prefix, suffix string, segs ...GhostSegment) *GhostTextAppender {
-	return &GhostTextAppender{prefix: prefix, segments: segs, suffix: suffix}
+func NewGhostTextAppender(segs ...GhostSegment) *GhostTextAppender {
+	return &GhostTextAppender{segments: segs}
 }
 
-// Build は d の入力状態に応じて表示すべきゴーストテキスト文字列を返す。
+// Build は d の入力状態に応じて表示すべきセグメント列を返す。
 // suggestText には対応する Suggest.Text を渡す。
-// tbf が空の場合（completing モード用）は常にフルヒントを返す。
-// 表示不要な場合は空文字列を返す。
-func (g *GhostTextAppender) Build(d Document, suggestText string) string {
-	joinTexts := func(segs []GhostSegment) string {
-		var b strings.Builder
-		for _, s := range segs {
-			switch v := s.(type) {
-			case PlaceholderSegment:
-				b.WriteString(string(v))
-			case SeparatorSegment:
-				b.WriteString(string(v))
-			}
-		}
-		return b.String()
-	}
-	// カーソルより前のテキストを取得
+// FixedSegment は通常色、Placeholder/SeparatorSegment はゴースト色でレンダラーが描画する。
+// tbf が空の場合（completing モード用）は常にフルセグメント列を返す。
+// 表示不要な場合は nil を返す。
+func (g *GhostTextAppender) Build(d Document, suggestText string) []GhostSegment {
 	tbf := d.TextBeforeCursor()
-	if tbf == "" {
-		return g.prefix + joinTexts(g.segments) + g.suffix
-	}
-
-	fullPrefix := suggestText + g.prefix
-
-	// tbf に fullPrefix が含まれていない場合はゴーストを表示しない
-	// （例: ユーザーが "(" を打っていない、あるいは Suggest.Text と違うものを打っている）
-	idx := strings.Index(tbf, fullPrefix)
-	if idx < 0 {
-		return ""
-	}
-
-	// input = 引数として打った部分（fullPrefix より後ろ）
-	// セグメントを先頭から順に照合し、入力が進んでいれば consumed を加算する。
-	// 消費できなくなった時点で止まり、segments[consumed:] がゴーストとして表示される。
-	input := tbf[idx+len(fullPrefix):]
-	consumed := 0
-outer:
-	for _, seg := range g.segments {
-		if input == "" {
-			break
+	var consumed int
+	if tbf != "" {
+		idx := strings.Index(tbf, suggestText)
+		if idx < 0 {
+			return nil
 		}
-		switch v := seg.(type) {
-		case PlaceholderSegment: // 何か入力があれば消費（input は進めない）
-		case SeparatorSegment:
-			// input にセパレータ文字（例: ","）があれば消費し、input をその直後に進める。
-			// なければここで止まる（カンマより後ろのセグメントは消費しない）。
-			idx := strings.Index(input, string(v))
-			if idx < 0 {
-				break outer
+		input := tbf[idx+len(suggestText):]
+	outer:
+		for _, seg := range g.segments {
+			if input == "" {
+				break
 			}
-			input = strings.TrimLeft(input[idx+len(string(v)):], " \t")
+			switch v := seg.(type) {
+			case FixedSegment:
+				continue // 固定セグメントは消費されない
+			case PlaceholderSegment: // 何か入力があれば消費（input は進めない）
+				_ = v
+			case SeparatorSegment:
+				sepIdx := strings.Index(input, string(v))
+				if sepIdx < 0 {
+					break outer
+				}
+				input = strings.TrimLeft(input[sepIdx+len(string(v)):], " \t")
+			}
+			consumed++
 		}
-		consumed++
 	}
-	return joinTexts(g.segments[consumed:]) + g.suffix
+	return g.remainingSegments(consumed)
+}
+
+// remainingSegments は consumed 個の非固定セグメントをスキップした残りを返す。
+func (g *GhostTextAppender) remainingSegments(consumed int) []GhostSegment {
+	var result []GhostSegment
+	skipped := 0
+	for _, s := range g.segments {
+		doneSkipping := skipped >= consumed
+		switch s.(type) {
+		case FixedSegment:
+			result = append(result, s)
+		default:
+			if doneSkipping {
+				result = append(result, s)
+			} else {
+				skipped++
+			}
+		}
+	}
+	return result
 }

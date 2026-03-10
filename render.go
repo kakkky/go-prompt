@@ -299,7 +299,7 @@ func (r *Render) writeSelectedSuggestionGhost(suggest Suggest) int {
 	if suggest.GhostTextAppender == nil {
 		return 0
 	}
-	return r.writeGhost(suggest.GhostTextAppender.Build(Document{}, suggest.Text))
+	return r.writeGhostSegments(suggest.GhostTextAppender.Build(Document{}, suggest.Text))
 }
 
 // writeTopSuggestionGhost は指定候補のゴーストテキストを入力行末尾に描画し、その文字幅を返す。
@@ -307,18 +307,31 @@ func (r *Render) writeTopSuggestionGhost(buffer *Buffer, top Suggest) int {
 	if top.GhostTextAppender == nil {
 		return 0
 	}
-	return r.writeGhost(top.GhostTextAppender.Build(*buffer.Document(), top.Text))
+	return r.writeGhostSegments(top.GhostTextAppender.Build(*buffer.Document(), top.Text))
 }
 
-// writeGhost はゴーストテキストをDarkGrayで描画し、その文字幅を返す。
-func (r *Render) writeGhost(ghost string) int {
-	if ghost == "" {
-		return 0
+// writeGhostSegments は []GhostSegment を描画する。
+// FixedSegment は通常の入力色、それ以外は DarkGray（ゴースト色）で描画される。
+func (r *Render) writeGhostSegments(segs []GhostSegment) int {
+	var totalWidth int
+	for _, seg := range segs {
+		var text string
+		switch v := seg.(type) {
+		case FixedSegment:
+			r.out.SetColor(r.inputTextColor, r.inputBGColor, false)
+			text = string(v)
+		case PlaceholderSegment:
+			r.out.SetColor(DarkGray, DefaultColor, false)
+			text = string(v)
+		case SeparatorSegment:
+			r.out.SetColor(DarkGray, DefaultColor, false)
+			text = string(v)
+		}
+		r.out.WriteStr(text)
+		totalWidth += runewidth.StringWidth(text)
 	}
-	r.out.SetColor(DarkGray, DefaultColor, false)
-	r.out.WriteStr(ghost)
 	r.out.SetColor(DefaultColor, DefaultColor, false)
-	return runewidth.StringWidth(ghost)
+	return totalWidth
 }
 
 func clamp(high, low, x float64) float64 {
